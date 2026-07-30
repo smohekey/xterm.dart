@@ -233,11 +233,34 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// across a reconnect), force-end the update so the display can't stay frozen.
   Timer? _synchronizedUpdateTimeout;
 
+  /// True when the most recent screen-affecting write was a full-screen erase (`ESC[2J`) with no cell
+  /// drawn since — i.e. the buffer is currently blank. Set by [eraseDisplay], cleared by [writeChar]
+  /// (and by a `?2026l`). Used to hold the repaint of a freshly-cleared screen: some full-screen apps
+  /// (codex/ratatui on a resize) clear the display *outside* a `?2026h`…`?2026l` block and only then
+  /// redraw in a following synchronized frame, so painting the bare clear flashes an empty screen.
+  bool _screenBlanked = false;
+
+  /// Safety valve for [_screenBlanked]: if no redraw follows the clear (e.g. a bare `clear`/`Ctrl-L`,
+  /// which legitimately wants an empty screen), paint the cleared screen after this delay so the erase
+  /// isn't suppressed forever. A synchronized redraw (`?2026l`) releases the hold sooner; this only
+  /// bounds how long stale content lingers when nothing redraws.
+  Timer? _screenBlankedTimeout;
+
   void write(String data) {
     _parser.write(data);
-    // Codex (and other ratatui apps) brackets every atomic redraw in `?2026h` … `?2026l`; painting the
-    // intermediate states between them is what's seen as flicker. Hold the repaint until the update ends.
-    if (!_synchronizedUpdate) notifyListeners();
+    // A synchronized update (`?2026h`…`?2026l`) holds the repaint so partially-drawn frames never show.
+    if (_synchronizedUpdate) return;
+    // The chunk ended on a full-screen erase with nothing drawn after it: hold the blank. Codex clears
+    // the display *outside* the sync block and redraws in the next `?2026h`…`?2026l`; painting now would
+    // flash an empty screen between the two. Keep the last (old) frame up until the redraw's `?2026l`
+    // releases the hold, or — for a bare clear that never redraws — until the safety timeout.
+    if (_screenBlanked) {
+      _screenBlankedTimeout?.cancel();
+      _screenBlankedTimeout = Timer(const Duration(milliseconds: 150), notifyListeners);
+      return;
+    }
+    _screenBlankedTimeout?.cancel();
+    notifyListeners();
   }
 
   /// Sends a key event to the underlying program.
@@ -398,6 +421,9 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   void writeChar(int char) {
     _precedingCodepoint = char;
     _buffer.writeChar(char);
+    // Content drawn ⇒ the screen is no longer a bare clear; a resize redraw lands here and releases the
+    // erase-hold so the following repaint shows the redrawn frame rather than being suppressed.
+    _screenBlanked = false;
   }
 
   /* SBC */
@@ -595,6 +621,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   @override
   void eraseDisplay() {
     _buffer.eraseDisplay();
+    // Mark the screen blank so [write] holds the repaint until a redraw (or the safety timeout) — see
+    // [_screenBlanked]. Only the full-screen erase (`ESC[2J`) blanks the viewport; partial erases and
+    // the scrollback-only `ESC[3J` don't, so they don't set this.
+    _screenBlanked = true;
   }
 
   @override
@@ -776,6 +806,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
           }
         });
       } else {
+        // A synchronized frame just completed. If it followed a full-screen erase (the codex resize
+        // case), this is the redraw: release the erase-hold and paint it instead of the bare clear.
+        _screenBlanked = false;
+        _screenBlankedTimeout?.cancel();
         notifyListeners();
       }
     }
