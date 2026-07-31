@@ -21,6 +21,7 @@ class TerminalGestureHandler extends StatefulWidget {
     this.onSecondaryTapUp,
     this.onTertiaryTapDown,
     this.onTertiaryTapUp,
+    this.onLongPress,
     this.readOnly = false,
   });
 
@@ -43,6 +44,9 @@ class TerminalGestureHandler extends StatefulWidget {
   final GestureTapDownCallback? onTertiaryTapDown;
 
   final GestureTapUpCallback? onTertiaryTapUp;
+
+  /// Called on a long-press instead of the default select-a-word behaviour. Null keeps the default.
+  final VoidCallback? onLongPress;
 
   final bool readOnly;
 
@@ -161,11 +165,18 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   }
 
   void onLongPressStart(LongPressStartDetails details) {
+    if (widget.onLongPress != null) {
+      widget.onLongPress!();
+      return;
+    }
     _lastLongPressStartDetails = details;
     renderTerminal.selectWord(details.localPosition);
   }
 
   void onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (_lastLongPressStartDetails == null) {
+      return; // a custom [onLongPress] handled it — nothing to extend
+    }
     renderTerminal.selectWord(
       _lastLongPressStartDetails!.localPosition,
       details.localPosition,

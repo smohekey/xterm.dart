@@ -48,6 +48,8 @@ class TerminalView extends StatefulWidget {
     this.readOnly = false,
     this.hardwareKeyboardOnly = false,
     this.simulateScroll = true,
+    this.raiseKeyboardOnTap,
+    this.onLongPress,
   });
 
   /// The underlying terminal that this widget renders.
@@ -140,6 +142,17 @@ class TerminalView extends StatefulWidget {
   /// keys to the application. This is standard behavior for most terminal
   /// emulators. True by default.
   final bool simulateScroll;
+
+  /// Decides, per tap, whether that tap raises the on-screen keyboard. Null (default) always raises.
+  /// Return false to take focus without raising it — the caller then drives the keyboard via
+  /// [TerminalViewState.requestKeyboard] / [TerminalViewState.closeKeyboard] (e.g. so a tap a
+  /// mouse-tracking application consumes as a click doesn't also pop the keyboard, raising it from a
+  /// button or [onLongPress] instead). A predicate rather than a bool so it can follow state (like the
+  /// current mouse-reporting mode) without the widget knowing any of that policy.
+  final bool Function()? raiseKeyboardOnTap;
+
+  /// Called on a long-press instead of the default select-a-word behaviour. Null keeps the default.
+  final VoidCallback? onLongPress;
 
   @override
   State<TerminalView> createState() => TerminalViewState();
@@ -302,6 +315,7 @@ class TerminalViewState extends State<TerminalView> {
       onTapDown: _onTapDown,
       onSecondaryTapDown: widget.onSecondaryTapDown != null ? _onSecondaryTapDown : null,
       onSecondaryTapUp: widget.onSecondaryTapUp != null ? _onSecondaryTapUp : null,
+      onLongPress: widget.onLongPress,
       readOnly: widget.readOnly,
       child: child,
     );
@@ -344,12 +358,13 @@ class TerminalViewState extends State<TerminalView> {
   void _onTapDown(_) {
     if (_controller.selection != null) {
       _controller.clearSelection();
+    } else if ((widget.raiseKeyboardOnTap?.call() ?? true) && !widget.hardwareKeyboardOnly) {
+      _customTextEditKey.currentState?.requestKeyboard();
     } else {
-      if (!widget.hardwareKeyboardOnly) {
-        _customTextEditKey.currentState?.requestKeyboard();
-      } else {
-        _focusNode.requestFocus();
-      }
+      // Take focus (so a hardware keyboard works) without raising the on-screen keyboard — the caller
+      // opted out and drives it itself (e.g. so a tap a mouse-tracking app consumes as a click doesn't
+      // also pop the keyboard).
+      _focusNode.requestFocus();
     }
   }
 
