@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:xterm/src/core/buffer/cell_offset.dart';
 import 'package:xterm/src/core/mouse/button.dart';
 import 'package:xterm/src/core/mouse/button_state.dart';
 import 'package:xterm/src/terminal_view.dart';
@@ -45,8 +46,9 @@ class TerminalGestureHandler extends StatefulWidget {
 
   final GestureTapUpCallback? onTertiaryTapUp;
 
-  /// Called on a long-press instead of the default select-a-word behaviour. Null keeps the default.
-  final VoidCallback? onLongPress;
+  /// Called on a long-press instead of the default select-a-word behaviour, with the pressed
+  /// [CellOffset]. Null keeps the default.
+  final void Function(CellOffset)? onLongPress;
 
   final bool readOnly;
 
@@ -166,7 +168,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
 
   void onLongPressStart(LongPressStartDetails details) {
     if (widget.onLongPress != null) {
-      widget.onLongPress!();
+      widget.onLongPress!(renderTerminal.getCellOffset(details.localPosition));
       return;
     }
     _lastLongPressStartDetails = details;

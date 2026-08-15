@@ -144,15 +144,18 @@ class TerminalView extends StatefulWidget {
   final bool simulateScroll;
 
   /// Decides, per tap, whether that tap raises the on-screen keyboard. Null (default) always raises.
-  /// Return false to take focus without raising it — the caller then drives the keyboard via
+  /// Receives the tapped [CellOffset] so the decision can depend on what's under the tap. Return false
+  /// to take focus without raising it — the caller then drives the keyboard via
   /// [TerminalViewState.requestKeyboard] / [TerminalViewState.closeKeyboard] (e.g. so a tap a
   /// mouse-tracking application consumes as a click doesn't also pop the keyboard, raising it from a
-  /// button or [onLongPress] instead). A predicate rather than a bool so it can follow state (like the
-  /// current mouse-reporting mode) without the widget knowing any of that policy.
-  final bool Function()? raiseKeyboardOnTap;
+  /// button or [onLongPress] instead, or so a tap on a link opens it rather than raising it). A
+  /// predicate rather than a bool so it can follow state (the mouse-reporting mode, the cell's content)
+  /// without the widget knowing any of that policy.
+  final bool Function(CellOffset)? raiseKeyboardOnTap;
 
-  /// Called on a long-press instead of the default select-a-word behaviour. Null keeps the default.
-  final VoidCallback? onLongPress;
+  /// Called on a long-press instead of the default select-a-word behaviour, with the pressed
+  /// [CellOffset]. Null keeps the default.
+  final void Function(CellOffset)? onLongPress;
 
   @override
   State<TerminalView> createState() => TerminalViewState();
@@ -311,7 +314,10 @@ class TerminalViewState extends State<TerminalView> {
     child = TerminalGestureHandler(
       terminalView: this,
       terminalController: _controller,
-      onTapUp: _onTapUp,
+      // Route tap-up through the mouse-aware single-tap path: `_tapUp` suppresses the app callback when
+      // a mouse-tracking app consumes the tap as a click, so an app-side tap handler (e.g. open-link)
+      // only fires in non-mouse-tracking panes. (The raw `onTapUp` path bypasses that check.)
+      onSingleTapUp: _onTapUp,
       onTapDown: _onTapDown,
       onSecondaryTapDown: widget.onSecondaryTapDown != null ? _onSecondaryTapDown : null,
       onSecondaryTapUp: widget.onSecondaryTapUp != null ? _onSecondaryTapUp : null,
@@ -355,15 +361,18 @@ class TerminalViewState extends State<TerminalView> {
     widget.onTapUp?.call(details, offset);
   }
 
-  void _onTapDown(_) {
+  void _onTapDown(TapDownDetails details) {
     if (_controller.selection != null) {
       _controller.clearSelection();
-    } else if ((widget.raiseKeyboardOnTap?.call() ?? true) && !widget.hardwareKeyboardOnly) {
+      return;
+    }
+    final offset = renderTerminal.getCellOffset(details.localPosition);
+    if ((widget.raiseKeyboardOnTap?.call(offset) ?? true) && !widget.hardwareKeyboardOnly) {
       _customTextEditKey.currentState?.requestKeyboard();
     } else {
       // Take focus (so a hardware keyboard works) without raising the on-screen keyboard — the caller
       // opted out and drives it itself (e.g. so a tap a mouse-tracking app consumes as a click doesn't
-      // also pop the keyboard).
+      // also pop the keyboard, or a tap on a link opens it instead).
       _focusNode.requestFocus();
     }
   }
