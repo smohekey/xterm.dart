@@ -1079,6 +1079,12 @@ class EscapeParser {
         case '2':
           handler.setTitle(pt);
           return true;
+        case '8':
+          // OSC 8 ; params ; URI — set/clear the current hyperlink. `_consumeOsc` split the body on
+          // every ';', so a URI containing ';' is over-split; rejoin from index 2. An empty URI (a bare
+          // `OSC 8 ; ;`) closes the link.
+          handler.setHyperlink(_osc.length >= 3 ? _osc.sublist(2).join(';') : '');
+          return true;
       }
     }
 

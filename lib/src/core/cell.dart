@@ -26,7 +26,10 @@ class CellData {
   int content;
 
   int getHash() {
-    return hashValues(foreground, background, flags, content);
+    // Mask off the hyperlink id (the free high bits — see CellLink) so a link never fragments the
+    // glyph cache: it doesn't change how the cell is drawn. This hash is used only as the paint-cache
+    // key (painter.dart).
+    return hashValues(foreground, background, flags & CellAttr.mask, content);
   }
 
   @override
@@ -44,6 +47,10 @@ abstract class CellAttr {
   static const inverse = 1 << 5;
   static const invisible = 1 << 6;
   static const strikethrough = 1 << 7;
+
+  /// The rendered attribute bits (0-7). The free high bits above carry an OSC 8 hyperlink id (see
+  /// [CellLink]); [CellData.getHash] masks them out so a link never fragments the glyph cache.
+  static const mask = 0xFF;
 }
 
 abstract class CellColor {
@@ -63,4 +70,11 @@ abstract class CellContent {
 
   static const widthShift = 22;
   // static const widthMask = 3 << widthShift;
+}
+
+/// An OSC 8 hyperlink id, stashed in the free high bits of the attribute cell above the [CellAttr]
+/// flags (bits 0-7). The id indexes the terminal's link registry (id → URI); 0 means no link. Reflow
+/// bulk-copies the whole attribute int, so the id survives re-wrap with no extra bookkeeping.
+abstract class CellLink {
+  static const shift = 8;
 }

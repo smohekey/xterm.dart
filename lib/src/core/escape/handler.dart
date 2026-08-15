@@ -211,5 +211,9 @@ abstract class EscapeHandler {
 
   void setIconName(String name);
 
+  /// OSC 8: set the current hyperlink to [uri]; an empty/absent URI closes it. Cells written while a
+  /// link is open carry it, resolvable via `Terminal.hyperlinkAt`.
+  void setHyperlink(String uri);
+
   void unknownOSC(String code, List<String> args);
 }

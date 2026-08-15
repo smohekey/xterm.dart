@@ -120,6 +120,15 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   final _cursorStyle = CursorStyle();
 
+  // OSC 8 hyperlinks. Cells store a small link id (in the attribute cell's free high bits — see
+  // CellLink); these map that id to its URI. Deduped by URI, so repeated links reuse one id. Not
+  // garbage-collected as links scroll out of the scrollback: bounded by the number of *distinct* URIs
+  // in a session, each a single small string.
+  final _linkUris = <int, String>{};
+  final _linkIds = <String, int>{};
+  var _nextLinkId = 1;
+  var _currentLinkId = 0;
+
   bool _insertMode = false;
 
   bool _lineFeedMode = false;
@@ -160,6 +169,21 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   @override
   CursorStyle get cursor => _cursorStyle;
+
+  /// The OSC 8 hyperlink id stamped on cells written now (0 = none). Applied by `Buffer.writeChar`.
+  @override
+  int get currentLinkId => _currentLinkId;
+
+  /// The OSC 8 hyperlink URI at cell (`col`, `line`) — `line` an absolute buffer-line index, `col` a
+  /// column — or null when that cell carries no link. Lets a front end resolve a tapped cell to its URL.
+  String? hyperlinkAt(int line, int col) {
+    final lines = _buffer.lines;
+    if (line < 0 || line >= lines.length) return null;
+    final bufferLine = lines[line];
+    if (col < 0 || col >= bufferLine.length) return null;
+    final id = bufferLine.getLinkId(col);
+    return id == 0 ? null : _linkUris[id];
+  }
 
   @override
   bool get insertMode => _insertMode;
@@ -957,6 +981,19 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   @override
   void setIconName(String name) {
     onIconChange?.call(name);
+  }
+
+  @override
+  void setHyperlink(String uri) {
+    if (uri.isEmpty) {
+      _currentLinkId = 0;
+      return;
+    }
+    _currentLinkId = _linkIds.putIfAbsent(uri, () {
+      final id = _nextLinkId++;
+      _linkUris[id] = uri;
+      return id;
+    });
   }
 
   @override

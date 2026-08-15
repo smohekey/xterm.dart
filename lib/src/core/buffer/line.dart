@@ -100,12 +100,20 @@ class BufferLine with IndexedItem {
     setContent(index, char | (width << CellContent.widthShift));
   }
 
-  void setCell(int index, int char, int witdh, CursorStyle style) {
+  void setCell(int index, int char, int witdh, CursorStyle style, [int link = 0]) {
     final offset = index * _cellSize;
     _data[offset + _cellForeground] = style.foreground;
     _data[offset + _cellBackground] = style.background;
-    _data[offset + _cellAttributes] = style.attrs;
+    // The style's attrs occupy the low bits (CellAttr, 0-7); the OSC 8 link id rides in the free high
+    // bits (CellLink). Reflow bulk-copies this whole int, so the link survives re-wrap for free.
+    _data[offset + _cellAttributes] = style.attrs | (link << CellLink.shift);
     _data[offset + _cellContent] = char | (witdh << CellContent.widthShift);
+  }
+
+  /// The OSC 8 hyperlink id stamped on this cell (0 = none). Resolve it to a URI via the terminal's
+  /// link registry ([Terminal.hyperlinkAt]).
+  int getLinkId(int index) {
+    return _data[index * _cellSize + _cellAttributes] >> CellLink.shift;
   }
 
   void setCellData(int index, CellData cellData) {

@@ -8,6 +8,9 @@ abstract class TerminalState {
 
   CursorStyle get cursor;
 
+  /// The OSC 8 hyperlink id stamped on cells written now (0 = none); applied by `Buffer.writeChar`.
+  int get currentLinkId;
+
   bool get reflowEnabled;
 
   /* Modes */
